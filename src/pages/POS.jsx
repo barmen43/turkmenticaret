@@ -31,6 +31,8 @@ export default function POS() {
 
   const { data: stocks } = useQuery({
     queryKey: ['stocks_pos'],
+    staleTime: 0,
+    refetchOnMount: 'always',
     queryFn: async () => {
       const { data, error } = await supabase.from('stocks').select('*').order('part_name');
       if (error) throw error;
@@ -201,12 +203,23 @@ export default function POS() {
         }))
       });
 
-      // Stok düşme (her ürün için)
+      // Stok düşme (her ürün için veritabanından güncel stoğu okuyarak düş)
       for (const item of cart) {
-        await supabase
+        const { data: freshStock, error: fetchStockError } = await supabase
           .from('stocks')
-          .update({ quantity: Number(item.quantity) - Number(item.cartQuantity) })
+          .select('quantity')
+          .eq('id', item.id)
+          .single();
+        if (fetchStockError) throw fetchStockError;
+
+        const currentQty = Number(freshStock?.quantity ?? item.quantity) || 0;
+        const newQty = currentQty - (Number(item.cartQuantity) || 0);
+
+        const { error: stockUpdateError } = await supabase
+          .from('stocks')
+          .update({ quantity: newQty })
           .eq('id', item.id);
+        if (stockUpdateError) throw stockUpdateError;
       }
 
       // 3. Eğer Cari Hesaba yazılıyorsa, işlemlere borç kaydet
@@ -236,8 +249,18 @@ export default function POS() {
       setNotification({ show: true, message: 'Satış başarıyla tamamlandı!', type: 'success' });
       setTimeout(() => setNotification({ show: false, message: '', type: 'success' }), 3000);
 
-      // Cache'i temizle ki Cari Detay'a gidince anında güncel veriyi çeksin
-      queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      // Tüm stok, dashboard, kasa ve cari önbelleklerini temizle ki güncel stok anında görünsün
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['stocks'] }),
+        queryClient.invalidateQueries({ queryKey: ['stocks_pos'] }),
+        queryClient.invalidateQueries({ queryKey: ['stocks_returns'] }),
+        queryClient.invalidateQueries({ queryKey: ['stocks_dropdown'] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard-stats-v3'] }),
+        queryClient.invalidateQueries({ queryKey: ['low-stock-items'] }),
+        queryClient.invalidateQueries({ queryKey: ['sales-rank-items'] }),
+        queryClient.invalidateQueries({ queryKey: ['transactions'] }),
+        queryClient.invalidateQueries({ queryKey: ['cash-register-data'] }),
+      ]);
 
       setCart([]);
       setSelectedCustomerId('');

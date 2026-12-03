@@ -85,6 +85,7 @@ export default function Dashboard() {
   // Get low stock items
   const { data: lowStockItems, isLoading: isLoadingLowStock } = useQuery({
     queryKey: ['low-stock-items'],
+    staleTime: 0,
     queryFn: async () => {
       const { data, error } = await supabase.from('stocks').select('*').eq('is_active', true).lt('quantity', 5).order('quantity', { ascending: true });
       if (error) throw error;

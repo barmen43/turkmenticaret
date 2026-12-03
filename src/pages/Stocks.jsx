@@ -112,6 +112,8 @@ export default function Stocks() {
   // Fetch stocks with React Query for offline caching
   const { data: stocks, isLoading, isError } = useQuery({
     queryKey: ['stocks', searchParams.get('q')],
+    staleTime: 0,
+    refetchOnMount: 'always',
     queryFn: async () => {
       const q = searchParams.get('q');
       let query = supabase.from('stocks').select('*').eq('is_active', true).order('created_at', { ascending: false });

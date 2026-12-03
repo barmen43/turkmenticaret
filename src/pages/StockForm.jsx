@@ -476,8 +476,11 @@ export default function StockForm() {
       
       // Önbelleği tamamen temizle (Eski 175 vb. rakamların görünmesini engellemek için)
       queryClient.removeQueries({ queryKey: ['stocks'] });
+      queryClient.removeQueries({ queryKey: ['stocks_pos'] });
+      queryClient.removeQueries({ queryKey: ['stocks_returns'] });
       queryClient.removeQueries({ queryKey: ['stocks_dropdown'] });
       queryClient.removeQueries({ queryKey: ['dashboard-stats-v3'] });
+      queryClient.removeQueries({ queryKey: ['low-stock-items'] });
       queryClient.invalidateQueries({ queryKey: ['transactions'] });
       queryClient.invalidateQueries({ queryKey: ['accounts'] });
       
