@@ -20,6 +20,8 @@ import Checks from './pages/Checks';
 import POS from './pages/POS';
 import Returns from './pages/Returns';
 import CashRegister from './pages/CashRegister';
+import Reports from './pages/Reports';
+import Users from './pages/Users';
 import './index.css';
 
 // Automatically reload once if a stale PWA/HTML tries to load an outdated JS chunk after deploy
@@ -51,21 +53,23 @@ createRoot(document.getElementById('root')).render(
                   <Layout />
                 </ProtectedRoute>
               }>
-                <Route index element={<Dashboard />} />
-                <Route path="stoklar" element={<Stocks />} />
-                <Route path="yeni-stok" element={<StockForm />} />
-                <Route path="stok-duzenle/:id" element={<StockForm />} />
+                <Route index element={<ProtectedRoute requiredPermission="dashboard"><Dashboard /></ProtectedRoute>} />
+                <Route path="stoklar" element={<ProtectedRoute requiredPermission="stocks"><Stocks /></ProtectedRoute>} />
+                <Route path="yeni-stok" element={<ProtectedRoute requiredPermission="stocks"><StockForm /></ProtectedRoute>} />
+                <Route path="stok-duzenle/:id" element={<ProtectedRoute requiredPermission="stocks"><StockForm /></ProtectedRoute>} />
                 
                 {/* Cari / Tedarikçi Routes */}
-                <Route path="musteriler" element={<Accounts />} />
-                <Route path="tedarikciler" element={<Accounts />} />
-                <Route path="cari-ekle" element={<AccountForm />} />
-                <Route path="cari-duzenle/:id" element={<AccountForm />} />
-                <Route path="cari-detay/:id" element={<AccountDetail />} />
-                <Route path="cekler" element={<Checks />} />
-                <Route path="satis" element={<POS />} />
-                <Route path="iade" element={<Returns />} />
-                <Route path="kasa" element={<CashRegister />} />
+                <Route path="musteriler" element={<ProtectedRoute requiredPermission="customers"><Accounts /></ProtectedRoute>} />
+                <Route path="tedarikciler" element={<ProtectedRoute requiredPermission="suppliers"><Accounts /></ProtectedRoute>} />
+                <Route path="cari-ekle" element={<ProtectedRoute requiredPermission="customers"><AccountForm /></ProtectedRoute>} />
+                <Route path="cari-duzenle/:id" element={<ProtectedRoute requiredPermission="customers"><AccountForm /></ProtectedRoute>} />
+                <Route path="cari-detay/:id" element={<ProtectedRoute requiredPermission="customers"><AccountDetail /></ProtectedRoute>} />
+                <Route path="cekler" element={<ProtectedRoute requiredPermission="checks"><Checks /></ProtectedRoute>} />
+                <Route path="satis" element={<ProtectedRoute requiredPermission="pos"><POS /></ProtectedRoute>} />
+                <Route path="iade" element={<ProtectedRoute requiredPermission="returns"><Returns /></ProtectedRoute>} />
+                <Route path="kasa" element={<ProtectedRoute requiredPermission="cash"><CashRegister /></ProtectedRoute>} />
+                <Route path="raporlar" element={<ProtectedRoute requiredPermission="reports"><Reports /></ProtectedRoute>} />
+                <Route path="kullanicilar" element={<ProtectedRoute requiredPermission="users"><Users /></ProtectedRoute>} />
               </Route>
             </Routes>
           </AuthProvider>
