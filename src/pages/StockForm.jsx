@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { supabase } from '../lib/supabase';
-import { Save, X, ArrowLeft, RefreshCw, Camera, ListPlus, Trash2 } from 'lucide-react';
+import { supabase, fetchAllActiveStocks } from '../lib/supabase';
+import { Save, X, ArrowLeft, RefreshCw, Camera, ListPlus, Trash2, Settings } from 'lucide-react';
 import CreatableSelect from 'react-select/creatable';
 import BarcodeScannerModal from '../components/BarcodeScannerModal';
+import ManageOptionsModal from '../components/ManageOptionsModal';
 
 
   const DropdownList = ({ items, onSelect }) => (
@@ -78,11 +79,9 @@ export default function StockForm() {
   
   const { data: allStocks } = useQuery({
     queryKey: ['stocks_dropdown'],
-    queryFn: async () => {
-      const { data } = await supabase.from('stocks').select('*').eq('is_active', true);
-      return data || [];
-    }
+    queryFn: async () => fetchAllActiveStocks({ orderBy: 'part_name', ascending: true })
   });
+  const [optionsModal, setOptionsModal] = useState({ open: false, tab: 'categories' });
   const [error, setError] = useState('');
   const [draftItems, setDraftItems] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -393,6 +392,7 @@ export default function StockForm() {
              
              const updatePayload = {
                quantity: newQuantity,
+               is_active: true,
                updated_at: new Date().toISOString()
              };
              
@@ -409,7 +409,11 @@ export default function StockForm() {
           } else {
              // Yeni ürün ekle
              const { id: itemId, margin, kdv_rate, discount, ...insertData } = item;
-             const { data: insData, error: insErr } = await supabase.from('stocks').insert([insertData]).select('id').single();
+             const { data: insData, error: insErr } = await supabase
+               .from('stocks')
+               .insert([{ ...insertData, is_active: true }])
+               .select('id')
+               .single();
              if (insErr) throw insErr;
              if (!stockId && insData) stockId = insData.id;
           }
@@ -573,7 +577,18 @@ export default function StockForm() {
             </div>
 
             <div className="form-group">
-              <label className="form-label">Kategori</label>
+              <label className="form-label flex justify-between items-center">
+                <span>Kategori</span>
+                <button
+                  type="button"
+                  onClick={() => setOptionsModal({ open: true, tab: 'categories' })}
+                  className="btn btn-secondary"
+                  style={{ padding: '0.15rem 0.5rem', fontSize: '0.75rem', borderRadius: 'var(--radius-sm)' }}
+                  title="Kategorileri Düzenle / Sil"
+                >
+                  <Settings size={12} /> Yönet
+                </button>
+              </label>
               <CreatableSelect
                 isClearable
                 isDisabled={isLoadingOptions}
@@ -605,7 +620,18 @@ export default function StockForm() {
             </div>
 
             <div className="form-group">
-              <label className="form-label">Marka</label>
+              <label className="form-label flex justify-between items-center">
+                <span>Marka</span>
+                <button
+                  type="button"
+                  onClick={() => setOptionsModal({ open: true, tab: 'brands' })}
+                  className="btn btn-secondary"
+                  style={{ padding: '0.15rem 0.5rem', fontSize: '0.75rem', borderRadius: 'var(--radius-sm)' }}
+                  title="Markaları Düzenle / Sil"
+                >
+                  <Settings size={12} /> Yönet
+                </button>
+              </label>
               <CreatableSelect
                 isClearable
                 isDisabled={isLoadingOptions}
@@ -621,7 +647,18 @@ export default function StockForm() {
             </div>
 
             <div className="form-group">
-              <label className="form-label">Araç Markası</label>
+              <label className="form-label flex justify-between items-center">
+                <span>Araç Markası</span>
+                <button
+                  type="button"
+                  onClick={() => setOptionsModal({ open: true, tab: 'vehicle_brands' })}
+                  className="btn btn-secondary"
+                  style={{ padding: '0.15rem 0.5rem', fontSize: '0.75rem', borderRadius: 'var(--radius-sm)' }}
+                  title="Araç Markalarını Düzenle / Sil"
+                >
+                  <Settings size={12} /> Yönet
+                </button>
+              </label>
               <CreatableSelect
                 isClearable
                 isDisabled={isLoadingOptions}
@@ -930,6 +967,14 @@ export default function StockForm() {
           }}
         />
       )}
+
+      {/* Marka & Kategori Yönetimi Modal */}
+      <ManageOptionsModal
+        isOpen={optionsModal.open}
+        initialTab={optionsModal.tab}
+        onClose={() => setOptionsModal((prev) => ({ ...prev, open: false }))}
+        onOptionsChanged={loadOptions}
+      />
     </div>
   );
 }

@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { supabase } from '../lib/supabase';
-import { Search, Edit, Trash2, Plus, AlertCircle, Box, RefreshCw, X, HelpCircle, Printer, Camera, Percent, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
+import { supabase, fetchAllActiveStocks } from '../lib/supabase';
+import { Search, Edit, Trash2, Plus, AlertCircle, Box, RefreshCw, X, HelpCircle, Printer, Camera, Percent, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Tag } from 'lucide-react';
 import BarcodeModal from '../components/BarcodeModal';
 import BarcodeScannerModal from '../components/BarcodeScannerModal';
 import BulkPriceUpdateModal from '../components/BulkPriceUpdateModal';
+import ManageOptionsModal from '../components/ManageOptionsModal';
 
 // Basit Levenshtein mesafesi algoritması ile benzerlik hesaplama
 const getSimilarity = (s1, s2) => {
@@ -101,6 +102,9 @@ export default function Stocks() {
   // Bulk Price Update Modal State
   const [bulkPriceModalOpen, setBulkPriceModalOpen] = useState(false);
 
+  // Brand & Category Management Modal State
+  const [optionsModalOpen, setOptionsModalOpen] = useState(false);
+
   const queryClient = useQueryClient();
   const [deleteModal, setDeleteModal] = useState({ open: false, stock: null, mode: 'confirm' });
 
@@ -109,29 +113,19 @@ export default function Stocks() {
     setSearchTerm(searchParams.get('q') || '');
   }, [searchParams]);
 
-  // Fetch stocks with React Query for offline caching
+  // Fetch stocks with React Query for offline caching (paginated to bypass 1000-row cap)
   const { data: stocks, isLoading, isError } = useQuery({
     queryKey: ['stocks', searchParams.get('q')],
     staleTime: 0,
     refetchOnMount: 'always',
     queryFn: async () => {
       const q = searchParams.get('q');
-      let query = supabase.from('stocks').select('*').eq('is_active', true).order('created_at', { ascending: false });
-
+      let searchWords = [];
       if (q) {
-        // Arama terimini boşluklara göre bölüp her bir kelime için ayrı bir .or() filtresi ekliyoruz.
-        // Boşluk hatalarını tolere etmek için harf ve sayılar arasına otomatik boşluk ekleyebiliriz (örn. ANKA38001 -> ANKA 38001)
         const normalizedQ = q.replace(/([a-zA-Z])(\d)/g, '$1 $2').replace(/(\d)([a-zA-Z])/g, '$1 $2');
-        const words = normalizedQ.split(/[\s-]+/).filter(word => word.trim().length > 0);
-        
-        words.forEach(word => {
-          query = query.or(`part_code.ilike.%${word}%,part_name.ilike.%${word}%,shelf_location.ilike.%${word}%,barcode.ilike.%${word}%,brand.ilike.%${word}%,vehicle_brand.ilike.%${word}%,original_part_number.ilike.%${word}%`);
-        });
+        searchWords = normalizedQ.split(/[\s-]+/).filter(word => word.trim().length > 0);
       }
-
-      const { data, error } = await query;
-      if (error) throw error;
-      return data;
+      return fetchAllActiveStocks({ orderBy: 'created_at', ascending: false, searchWords });
     },
   });
 
@@ -255,7 +249,17 @@ export default function Stocks() {
         <h2 style={{ fontSize: '1.8rem' }}>
           Stok Listesi <span style={{ fontSize: '1.05rem', color: 'var(--color-text-muted)', fontWeight: 'normal' }}>({totalItems} Parça)</span>
         </h2>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
+            onClick={() => setOptionsModalOpen(true)}
+            title="Marka ve Kategorileri Düzenle / Sil"
+          >
+            <Tag size={18} className="text-primary" />
+            <span className="hide-on-mobile">Marka / Kategori Yönet</span>
+          </button>
           <button 
             type="button"
             id="btn-bulk-price-update"
@@ -708,6 +712,12 @@ export default function Stocks() {
           queryClient.removeQueries({ queryKey: ['stock-suggestions'] });
           queryClient.removeQueries({ queryKey: ['stocks_dropdown'] });
         }}
+      />
+
+      {/* Marka & Kategori Yönetimi Modalı */}
+      <ManageOptionsModal
+        isOpen={optionsModalOpen}
+        onClose={() => setOptionsModalOpen(false)}
       />
 
     </div>

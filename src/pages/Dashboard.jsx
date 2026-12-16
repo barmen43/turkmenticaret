@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Search, Package, AlertTriangle, TrendingUp, TrendingDown, Wallet, Banknote, Users, Truck, Calendar, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
-import { supabase } from '../lib/supabase';
+import { supabase, fetchAllActiveStocks } from '../lib/supabase';
 import OverdueCustomers from '../components/OverdueCustomers';
 
 export default function Dashboard() {
@@ -25,15 +25,13 @@ export default function Dashboard() {
     staleTime: 0,
     refetchOnMount: 'always',
     queryFn: async () => {
-      const [stocksRes, accountsRes, txRes] = await Promise.all([
-        supabase.from('stocks').select('*').eq('is_active', true),
+      const [stocksList, accountsRes, txRes] = await Promise.all([
+        fetchAllActiveStocks({ orderBy: 'created_at', ascending: false }),
         supabase.from('accounts').select('id, account_type'),
         supabase.from('transactions').select('account_id, amount, transaction_type')
       ]);
 
-      if (stocksRes.error) throw stocksRes.error;
-
-      const list = stocksRes.data || [];
+      const list = stocksList || [];
       let lowStockCount = 0;
       let totalBuyingValue = 0;
       let totalSaleValue = 0;

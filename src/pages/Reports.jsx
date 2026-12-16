@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
-import { supabase } from '../lib/supabase';
+import { supabase, fetchAllActiveStocks } from '../lib/supabase';
 import {
   BarChart3,
   Users,
@@ -95,24 +95,23 @@ export default function Reports() {
     staleTime: 0,
     refetchOnMount: 'always',
     queryFn: async () => {
-      const [accountsRes, txRes, stocksRes, salesRes, saleItemsRes] = await Promise.all([
+      const [accountsRes, txRes, stocksList, salesRes, saleItemsRes] = await Promise.all([
         supabase.from('accounts').select('*').order('name'),
         supabase.from('transactions').select('*').order('transaction_date', { ascending: true }),
-        supabase.from('stocks').select('*').eq('is_active', true).order('part_name'),
+        fetchAllActiveStocks({ orderBy: 'part_name', ascending: true }),
         supabase.from('sales').select('*').order('created_at', { ascending: false }),
         supabase.from('sale_items').select('*'),
       ]);
 
       if (accountsRes.error) throw accountsRes.error;
       if (txRes.error) throw txRes.error;
-      if (stocksRes.error) throw stocksRes.error;
       if (salesRes.error) throw salesRes.error;
       if (saleItemsRes.error) throw saleItemsRes.error;
 
       return {
         accounts: accountsRes.data || [],
         transactions: txRes.data || [],
-        stocks: stocksRes.data || [],
+        stocks: stocksList || [],
         sales: salesRes.data || [],
         saleItems: saleItemsRes.data || [],
       };

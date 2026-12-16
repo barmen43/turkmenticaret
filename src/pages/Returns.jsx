@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { supabase } from '../lib/supabase';
+import { supabase, fetchAllActiveStocks } from '../lib/supabase';
 import { ShoppingCart, Search, Trash2, User, CreditCard, Banknote, FileText, CheckCircle, Plus, Minus, Printer } from 'lucide-react';
 import BarcodeScannerModal from '../components/BarcodeScannerModal';
 import { printReceipt } from '../lib/printReceipt';
@@ -32,11 +32,7 @@ export default function Returns() {
     queryKey: ['stocks_returns'],
     staleTime: 0,
     refetchOnMount: 'always',
-    queryFn: async () => {
-      const { data, error } = await supabase.from('stocks').select('*').order('part_name');
-      if (error) throw error;
-      return data;
-    }
+    queryFn: async () => fetchAllActiveStocks({ orderBy: 'part_name', ascending: true })
   });
 
   const { data: customers } = useQuery({
