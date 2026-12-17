@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { Save, X, ArrowLeft, Users, Truck } from 'lucide-react';
 
@@ -7,6 +8,7 @@ export default function AccountForm() {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const isEditing = !!id;
   const passedType = searchParams.get('type') === 'musteri' ? 'Müşteri' : searchParams.get('type') === 'tedarikci' ? 'Tedarikçi' : 'Müşteri';
 
@@ -25,29 +27,37 @@ export default function AccountForm() {
     default_due_days: 0
   });
 
-  useEffect(() => {
-    if (isEditing) {
-      loadAccount();
-    }
-  }, [id]);
+  const [openingBalance, setOpeningBalance] = useState({
+    amount: '',
+    direction: passedType === 'Müşteri' ? 'customer_debt' : 'supplier_credit',
+    date: new Date().toISOString().split('T')[0],
+    due_date: '',
+    note: ''
+  });
 
-  const loadAccount = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('accounts')
-        .select('*')
-        .eq('id', id)
-        .single();
-      
-      if (error) throw error;
-      if (data) {
-        setFormData(data);
+  useEffect(() => {
+    if (!isEditing) return;
+    let active = true;
+    const fetchAccount = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('accounts')
+          .select('*')
+          .eq('id', id)
+          .single();
+
+        if (error) throw error;
+        if (data && active) {
+          setFormData(data);
+        }
+      } catch (err) {
+        console.error("Hata:", err);
+        alert("Cari bilgileri yüklenirken bir hata oluştu.");
       }
-    } catch (err) {
-      console.error("Hata:", err);
-      alert("Cari bilgileri yüklenirken bir hata oluştu.");
-    }
-  };
+    };
+    fetchAccount();
+    return () => { active = false; };
+  }, [id, isEditing]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -55,6 +65,12 @@ export default function AccountForm() {
       ...prev,
       [name]: value
     }));
+    if (name === 'account_type' && !isEditing) {
+      setOpeningBalance(prev => ({
+        ...prev,
+        direction: value === 'Müşteri' ? 'customer_debt' : 'supplier_credit'
+      }));
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -69,11 +85,44 @@ export default function AccountForm() {
           .eq('id', id);
         if (error) throw error;
       } else {
-        const { error } = await supabase
+        const { data: createdAcc, error } = await supabase
           .from('accounts')
-          .insert([formData]);
+          .insert([formData])
+          .select()
+          .single();
         if (error) throw error;
+
+        const openAmt = Number(openingBalance.amount) || 0;
+        if (createdAcc && openAmt > 0) {
+          const isBorc =
+            openingBalance.direction === 'customer_debt' ||
+            openingBalance.direction === 'supplier_debit';
+          const txDate = openingBalance.date
+            ? new Date(`${openingBalance.date}T12:00:00`).toISOString()
+            : new Date().toISOString();
+          const desc = openingBalance.note?.trim()
+            ? `Açılış Bakiyesi: ${openingBalance.note.trim()}`
+            : 'Açılış Bakiyesi (Devir)';
+
+          const { error: txErr } = await supabase.from('transactions').insert([{
+            account_id: createdAcc.id,
+            transaction_type: isBorc ? 'Borç' : 'Alacak',
+            amount: openAmt,
+            payment_method: 'Nakit',
+            transaction_date: txDate,
+            due_date: openingBalance.due_date || null,
+            description: desc
+          }]);
+          if (txErr) throw txErr;
+        }
       }
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['accounts'] }),
+        queryClient.invalidateQueries({ queryKey: ['transactions'] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard-stats-v3'] }),
+        queryClient.invalidateQueries({ queryKey: ['overdue-customers'] }),
+      ]);
 
       navigate(formData.account_type === 'Müşteri' ? '/portal/musteriler' : '/portal/tedarikciler');
     } catch (err) {
@@ -179,6 +228,79 @@ export default function AccountForm() {
             </div>
           </div>
         </div>
+
+        {!isEditing && (
+          <div style={{ marginTop: '1.5rem', paddingTop: '1.5rem', borderTop: '1px solid var(--color-border)' }}>
+            <h3 className="text-primary mb-2" style={{ fontSize: '1.1rem' }}>
+              Açılış / Devir Bakiyesi (Opsiyonel)
+            </h3>
+            <p className="text-muted mb-4" style={{ fontSize: '0.85rem' }}>
+              Eski sisteminizden kalan bakiye varsa buradan doğrudan açılış bakiyesi olarak girebilirsiniz.
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
+              <div className="form-group">
+                <label className="form-label">Bakiye Yönü</label>
+                <select
+                  className="form-input"
+                  value={openingBalance.direction}
+                  onChange={(e) => setOpeningBalance(prev => ({ ...prev, direction: e.target.value }))}
+                >
+                  {formData.account_type === 'Müşteri' ? (
+                    <>
+                      <option value="customer_debt">Müşteri Bize Borçlu (Alacağımız)</option>
+                      <option value="customer_credit">Müşteri Alacaklı (Borcumuz / Avans)</option>
+                    </>
+                  ) : (
+                    <>
+                      <option value="supplier_credit">Tedarikçiye Borcumuz Var</option>
+                      <option value="supplier_debit">Tedarikçiden Alacağımız Var (Avans)</option>
+                    </>
+                  )}
+                </select>
+              </div>
+              <div className="form-group">
+                <label className="form-label">Açılış Bakiyesi (₺)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  className="form-input"
+                  placeholder="0.00"
+                  value={openingBalance.amount}
+                  onChange={(e) => setOpeningBalance(prev => ({ ...prev, amount: e.target.value }))}
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Devir Tarihi</label>
+                <input
+                  type="date"
+                  className="form-input"
+                  value={openingBalance.date}
+                  onChange={(e) => setOpeningBalance(prev => ({ ...prev, date: e.target.value }))}
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Vade Tarihi (Opsiyonel)</label>
+                <input
+                  type="date"
+                  className="form-input"
+                  value={openingBalance.due_date}
+                  onChange={(e) => setOpeningBalance(prev => ({ ...prev, due_date: e.target.value }))}
+                />
+              </div>
+            </div>
+            <div className="form-group">
+              <label className="form-label">Devir Açıklaması</label>
+              <input
+                type="text"
+                className="form-input"
+                placeholder="Örn: Eski sistemden devir bakiyesi"
+                value={openingBalance.note}
+                onChange={(e) => setOpeningBalance(prev => ({ ...prev, note: e.target.value }))}
+              />
+            </div>
+          </div>
+        )}
 
         <div className="flex justify-end gap-4 mt-4" style={{ paddingTop: '1.5rem', borderTop: '1px solid var(--color-border)' }}>
           <button type="button" onClick={() => navigate(-1)} className="btn btn-secondary">

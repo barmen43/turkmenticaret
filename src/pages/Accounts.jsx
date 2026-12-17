@@ -1,13 +1,19 @@
 import React, { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { createPortal } from 'react-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
-import { Search, Plus, Edit, Trash2, BookOpen, Users, Truck, FilePlus } from 'lucide-react';
+import { Search, Plus, Edit, Trash2, BookOpen, Users, Truck, FilePlus, Wallet, X, Check } from 'lucide-react';
 
 export default function Accounts() {
   const location = useLocation();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState('');
+  const [bulkModalOpen, setBulkModalOpen] = useState(false);
+  const [bulkRows, setBulkRows] = useState({});
+  const [bulkDate, setBulkDate] = useState(new Date().toISOString().split('T')[0]);
+  const [savingBulk, setSavingBulk] = useState(false);
 
   // Determine the account type based on the URL path
   const isCustomers = location.pathname.includes('musteriler');
@@ -62,6 +68,62 @@ export default function Accounts() {
     }
   };
 
+  const openBulkModal = () => {
+    const defaultDir = isCustomers ? 'customer_debt' : 'supplier_credit';
+    const initial = {};
+    (accounts || []).forEach((acc) => {
+      initial[acc.id] = { amount: '', direction: defaultDir };
+    });
+    setBulkRows(initial);
+    setBulkDate(new Date().toISOString().split('T')[0]);
+    setBulkModalOpen(true);
+  };
+
+  const handleSaveBulkBalances = async (e) => {
+    e.preventDefault();
+    const entries = Object.entries(bulkRows).filter(([, v]) => Number(v.amount) > 0);
+    if (entries.length === 0) {
+      return alert('Kaydedilecek tutar girmediniz.');
+    }
+
+    setSavingBulk(true);
+    try {
+      const txDate = bulkDate
+        ? new Date(`${bulkDate}T12:00:00`).toISOString()
+        : new Date().toISOString();
+
+      const payload = entries.map(([accountId, val]) => {
+        const isBorc =
+          val.direction === 'customer_debt' || val.direction === 'supplier_debit';
+        return {
+          account_id: accountId,
+          transaction_type: isBorc ? 'Borç' : 'Alacak',
+          amount: Number(val.amount),
+          payment_method: 'Nakit',
+          transaction_date: txDate,
+          description: 'Açılış Bakiyesi (Toplu Devir)',
+        };
+      });
+
+      const { error } = await supabase.from('transactions').insert(payload);
+      if (error) throw error;
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['accounts'] }),
+        queryClient.invalidateQueries({ queryKey: ['transactions'] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard-stats-v3'] }),
+        queryClient.invalidateQueries({ queryKey: ['overdue-customers'] }),
+      ]);
+      refetch();
+      setBulkModalOpen(false);
+      alert(`${entries.length} cari hesabın açılış bakiyesi başarıyla kaydedildi!`);
+    } catch (err) {
+      alert('Toplu bakiye kaydı sırasında hata: ' + err.message);
+    } finally {
+      setSavingBulk(false);
+    }
+  };
+
   return (
     <div>
       <div className="flex justify-between items-center mb-6">
@@ -69,13 +131,26 @@ export default function Accounts() {
           <Icon size={28} className="text-primary" />
           {title}
         </h2>
-        <button 
-          className="btn btn-primary" 
-          onClick={() => navigate(`/portal/cari-ekle?type=${isCustomers ? 'musteri' : 'tedarikci'}`)}
-        >
-          <Plus size={18} />
-          <span className="hide-on-mobile">Yeni {isCustomers ? 'Müşteri' : 'Tedarikçi'} Ekle</span>
-        </button>
+        <div className="flex flex-wrap gap-2">
+          {accounts && accounts.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={openBulkModal}
+              title="Mevcut hesaplara toplu açılış bakiyesi aktar"
+            >
+              <Wallet size={18} className="text-primary" />
+              <span className="hide-on-mobile">Toplu Açılış Bakiyesi Gir</span>
+            </button>
+          )}
+          <button 
+            className="btn btn-primary" 
+            onClick={() => navigate(`/portal/cari-ekle?type=${isCustomers ? 'musteri' : 'tedarikci'}`)}
+          >
+            <Plus size={18} />
+            <span className="hide-on-mobile">Yeni {isCustomers ? 'Müşteri' : 'Tedarikçi'} Ekle</span>
+          </button>
+        </div>
       </div>
 
       <div className="glass-panel mb-6" style={{ padding: '1.5rem' }}>
@@ -181,6 +256,122 @@ export default function Accounts() {
           </div>
         )}
       </div>
+
+      {bulkModalOpen &&
+        createPortal(
+          <div className="modal-overlay" style={{ zIndex: 9999 }} onClick={() => setBulkModalOpen(false)}>
+            <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '860px' }}>
+              <div className="modal-header">
+                <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <Wallet className="text-primary" size={20} />
+                  Toplu Açılış / Devir Bakiyesi Aktarımı ({title})
+                </h3>
+                <button className="modal-close" onClick={() => setBulkModalOpen(false)}>
+                  <X size={22} />
+                </button>
+              </div>
+              <form onSubmit={handleSaveBulkBalances} className="modal-body">
+                <div className="flex flex-wrap justify-between items-center gap-4 mb-4">
+                  <p className="text-muted" style={{ fontSize: '0.85rem', margin: 0 }}>
+                    Sadece bakiye girmek istediğiniz satırları doldurun; boş bırakılanlar atlanır. Bu işlem kasaya nakit olarak yansımaz.
+                  </p>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <label className="form-label" style={{ margin: 0, fontSize: '0.85rem' }}>Devir Tarihi:</label>
+                    <input
+                      type="date"
+                      className="form-input"
+                      value={bulkDate}
+                      onChange={(e) => setBulkDate(e.target.value)}
+                      style={{ width: '160px', padding: '0.4rem 0.6rem' }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ maxHeight: '420px', overflowY: 'auto', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)' }}>
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Cari Unvanı</th>
+                        <th style={{ textAlign: 'right' }}>Mevcut Bakiye</th>
+                        <th>Bakiye Yönü</th>
+                        <th style={{ width: '150px' }}>Açılış Tutarı (₺)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(accounts || []).map((acc) => {
+                        const rowVal = bulkRows[acc.id] || {
+                          amount: '',
+                          direction: isCustomers ? 'customer_debt' : 'supplier_credit',
+                        };
+                        return (
+                          <tr key={acc.id}>
+                            <td className="font-bold">{acc.name}</td>
+                            <td style={{ textAlign: 'right', fontSize: '0.85rem' }}>
+                              ₺{Math.abs(acc.balance).toLocaleString('tr-TR', { minimumFractionDigits: 2 })}
+                            </td>
+                            <td>
+                              <select
+                                className="form-input"
+                                style={{ padding: '0.35rem 0.5rem', fontSize: '0.85rem' }}
+                                value={rowVal.direction}
+                                onChange={(e) =>
+                                  setBulkRows((prev) => ({
+                                    ...prev,
+                                    [acc.id]: { ...rowVal, direction: e.target.value },
+                                  }))
+                                }
+                              >
+                                {isCustomers ? (
+                                  <>
+                                    <option value="customer_debt">Bize Borçlu (Alacağımız)</option>
+                                    <option value="customer_credit">Alacaklı (Avans)</option>
+                                  </>
+                                ) : (
+                                  <>
+                                    <option value="supplier_credit">Tedarikçiye Borcumuz</option>
+                                    <option value="supplier_debit">Tedarikçiden Alacağımız</option>
+                                  </>
+                                )}
+                              </select>
+                            </td>
+                            <td>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                className="form-input"
+                                style={{ padding: '0.35rem 0.5rem', fontSize: '0.9rem' }}
+                                placeholder="0.00"
+                                value={rowVal.amount}
+                                onChange={(e) =>
+                                  setBulkRows((prev) => ({
+                                    ...prev,
+                                    [acc.id]: { ...rowVal, amount: e.target.value },
+                                  }))
+                                }
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="flex justify-end gap-3 mt-4" style={{ justifyContent: 'flex-end' }}>
+                  <button type="button" className="btn btn-secondary" onClick={() => setBulkModalOpen(false)}>
+                    İptal
+                  </button>
+                  <button type="submit" className="btn btn-primary" disabled={savingBulk}>
+                    <Check size={18} />
+                    {savingBulk ? 'Kaydediliyor...' : 'Girilen Bakiyeleri Kaydet'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

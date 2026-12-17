@@ -109,11 +109,6 @@ export default function StockForm() {
     discount: '',
     margin: '',
     kdv_rate: 20,
-      discount: '',
-    id: null,
-    margin: '',
-    kdv_rate: 20,
-      discount: '',
     id: null
   });
 
@@ -318,7 +313,6 @@ export default function StockForm() {
       quantity: 0,
       price: 0,
       buying_price: 0,
-    discount: '',
       id: null,
       margin: '',
       kdv_rate: 20,

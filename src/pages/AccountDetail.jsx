@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
-import { ArrowLeft, BookOpen, Plus, Trash2, Search, Printer, X, Box, FilePlus } from 'lucide-react';
+import { ArrowLeft, BookOpen, Plus, Trash2, Search, Printer, X, Box, FilePlus, Wallet } from 'lucide-react';
 import dayjs from 'dayjs';
 import SaleDetailModal from '../components/SaleDetailModal';
 import { printCollectionReceipt } from '../lib/printReceipt';
@@ -30,6 +31,13 @@ export default function AccountDetail() {
   const [loadingTx, setLoadingTx] = useState(false);
   const [selectedSalePrefix, setSelectedSalePrefix] = useState(null);
   const [selectedPurchaseTx, setSelectedPurchaseTx] = useState(null);
+  const [openingModalOpen, setOpeningModalOpen] = useState(false);
+  const [openingAmount, setOpeningAmount] = useState('');
+  const [openingDirection, setOpeningDirection] = useState('');
+  const [openingDate, setOpeningDate] = useState(new Date().toISOString().split('T')[0]);
+  const [openingDueDate, setOpeningDueDate] = useState('');
+  const [openingNote, setOpeningNote] = useState('');
+  const [savingOpening, setSavingOpening] = useState(false);
 
   const { data: stocksList } = useQuery({
     queryKey: ['stocks_for_purchase_detail'],
@@ -80,6 +88,59 @@ export default function AccountDetail() {
   }, 0) : 0;
 
   const isSupplier = account?.account_type === 'Tedarikçi';
+
+  const openOpeningBalanceModal = () => {
+    setOpeningDirection(isSupplier ? 'supplier_credit' : 'customer_debt');
+    setOpeningAmount('');
+    setOpeningDate(new Date().toISOString().split('T')[0]);
+    setOpeningDueDate('');
+    setOpeningNote('');
+    setOpeningModalOpen(true);
+  };
+
+  const handleSaveOpeningBalance = async (e) => {
+    e.preventDefault();
+    const amt = Number(openingAmount) || 0;
+    if (amt <= 0) return alert('Lütfen geçerli bir açılış bakiyesi tutarı girin.');
+
+    setSavingOpening(true);
+    try {
+      const isBorc =
+        openingDirection === 'customer_debt' ||
+        openingDirection === 'supplier_debit';
+      const txDate = openingDate
+        ? new Date(`${openingDate}T12:00:00`).toISOString()
+        : new Date().toISOString();
+      const desc = openingNote.trim()
+        ? `Açılış Bakiyesi: ${openingNote.trim()}`
+        : 'Açılış Bakiyesi (Devir)';
+
+      const { error } = await supabase.from('transactions').insert([{
+        account_id: id,
+        transaction_type: isBorc ? 'Borç' : 'Alacak',
+        amount: amt,
+        payment_method: 'Nakit',
+        transaction_date: txDate,
+        due_date: openingDueDate || null,
+        description: desc
+      }]);
+      if (error) throw error;
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['transactions'] }),
+        queryClient.invalidateQueries({ queryKey: ['accounts'] }),
+        queryClient.invalidateQueries({ queryKey: ['account', id] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard-stats-v3'] }),
+        queryClient.invalidateQueries({ queryKey: ['overdue-customers'] }),
+      ]);
+      refetchTxs();
+      setOpeningModalOpen(false);
+    } catch (err) {
+      alert('Açılış bakiyesi kaydedilemedi: ' + err.message);
+    } finally {
+      setSavingOpening(false);
+    }
+  };
 
   const handleAddTransaction = async (e) => {
     e.preventDefault();
@@ -190,16 +251,27 @@ export default function AccountDetail() {
           </h2>
         </div>
 
-        {isSupplier && (
+        <div className="flex flex-wrap gap-2">
           <button
-            className="btn btn-primary"
-            onClick={() => navigate(`/portal/yeni-stok?supplier_id=${account.id}`)}
-            style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '0.65rem 1.25rem' }}
+            type="button"
+            className="btn btn-secondary"
+            onClick={openOpeningBalanceModal}
+            style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '0.65rem 1.1rem' }}
           >
-            <FilePlus size={18} />
-            Alış Faturası / Ürün Gir
+            <Wallet size={18} className="text-primary" />
+            Açılış Bakiyesi Gir
           </button>
-        )}
+          {isSupplier && (
+            <button
+              className="btn btn-primary"
+              onClick={() => navigate(`/portal/yeni-stok?supplier_id=${account.id}`)}
+              style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '0.65rem 1.25rem' }}
+            >
+              <FilePlus size={18} />
+              Alış Faturası / Ürün Gir
+            </button>
+          )}
+        </div>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '2rem', marginBottom: '2rem' }}>
@@ -607,6 +679,99 @@ export default function AccountDetail() {
           </div>
         );
       })()}
+      {openingModalOpen &&
+        createPortal(
+          <div className="modal-overlay" style={{ zIndex: 9999 }} onClick={() => setOpeningModalOpen(false)}>
+            <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '520px' }}>
+              <div className="modal-header">
+                <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <Wallet className="text-primary" size={20} />
+                  Açılış / Devir Bakiyesi Gir
+                </h3>
+                <button className="modal-close" onClick={() => setOpeningModalOpen(false)}>
+                  <X size={22} />
+                </button>
+              </div>
+              <form onSubmit={handleSaveOpeningBalance} className="modal-body">
+                <p className="text-muted mb-4" style={{ fontSize: '0.85rem' }}>
+                  <strong>{account.name}</strong> ({account.account_type}) için eski sistemden devreden açılış bakiyesini girin. Bu işlem kasaya nakit giriş/çıkışı olarak yansımaz.
+                </p>
+                <div className="form-group">
+                  <label className="form-label">Bakiye Yönü *</label>
+                  <select
+                    className="form-input"
+                    value={openingDirection}
+                    onChange={(e) => setOpeningDirection(e.target.value)}
+                  >
+                    {isSupplier ? (
+                      <>
+                        <option value="supplier_credit">Tedarikçiye Borcumuz Var</option>
+                        <option value="supplier_debit">Tedarikçiden Alacağımız Var (Avans)</option>
+                      </>
+                    ) : (
+                      <>
+                        <option value="customer_debt">Müşteri Bize Borçlu (Alacağımız)</option>
+                        <option value="customer_credit">Müşteri Alacaklı (Borcumuz / Avans)</option>
+                      </>
+                    )}
+                  </select>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                  <div className="form-group">
+                    <label className="form-label">Tutar (₺) *</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      required
+                      className="form-input"
+                      placeholder="0.00"
+                      value={openingAmount}
+                      onChange={(e) => setOpeningAmount(e.target.value)}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Devir Tarihi</label>
+                    <input
+                      type="date"
+                      className="form-input"
+                      value={openingDate}
+                      onChange={(e) => setOpeningDate(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Vade Tarihi (Opsiyonel)</label>
+                  <input
+                    type="date"
+                    className="form-input"
+                    value={openingDueDate}
+                    onChange={(e) => setOpeningDueDate(e.target.value)}
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Açıklama</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="Örn: Eski sistemden devir bakiyesi"
+                    value={openingNote}
+                    onChange={(e) => setOpeningNote(e.target.value)}
+                  />
+                </div>
+                <div className="flex justify-end gap-3 mt-4" style={{ justifyContent: 'flex-end' }}>
+                  <button type="button" className="btn btn-secondary" onClick={() => setOpeningModalOpen(false)}>
+                    İptal
+                  </button>
+                  <button type="submit" className="btn btn-primary" disabled={savingOpening}>
+                    {savingOpening ? 'Kaydediliyor...' : 'Açılış Bakiyesini Kaydet'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

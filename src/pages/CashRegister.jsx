@@ -98,12 +98,13 @@ export default function CashRegister() {
       for (const tx of (txRes.data || [])) {
         const desc = (tx.description || '').split(' ||ITEMS:')[0];
 
-        // Veresiye satış, veresiye iade, veresiye mal alımı ve çek cirolama kasadan nakit/banka çıkışı değildir
+        // Veresiye satış, veresiye iade, veresiye mal alımı, çek cirolama ve açılış bakiyesi kasadan nakit/banka çıkışı değildir
         if (
           desc.includes('(Veresiye Satış)') ||
           desc.includes('(Veresiye İade)') ||
           desc.startsWith('Ürün Girişi') ||
-          desc.startsWith('Ciro:')
+          desc.startsWith('Ciro:') ||
+          desc.startsWith('Açılış Bakiyesi')
         ) {
           continue;
         }

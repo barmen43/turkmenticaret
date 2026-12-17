@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { supabase, fetchAllActiveStocks } from '../lib/supabase';
@@ -118,11 +118,11 @@ export default function Reports() {
     },
   });
 
-  const accounts = reportData?.accounts || [];
-  const transactions = reportData?.transactions || [];
-  const stocks = reportData?.stocks || [];
-  const sales = reportData?.sales || [];
-  const saleItems = reportData?.saleItems || [];
+  const accounts = useMemo(() => reportData?.accounts || [], [reportData]);
+  const transactions = useMemo(() => reportData?.transactions || [], [reportData]);
+  const stocks = useMemo(() => reportData?.stocks || [], [reportData]);
+  const sales = useMemo(() => reportData?.sales || [], [reportData]);
+  const saleItems = useMemo(() => reportData?.saleItems || [], [reportData]);
 
   const accountMap = useMemo(() => {
     const map = {};
@@ -152,13 +152,13 @@ export default function Reports() {
     [stocks]
   );
 
-  const inDateRange = (dateStr) => {
+  const inDateRange = useCallback((dateStr) => {
     if (!dateStr) return false;
     const d = dayjs(dateStr);
     if (startDate && d.isBefore(dayjs(startDate).startOf('day'))) return false;
     if (endDate && d.isAfter(dayjs(endDate).endOf('day'))) return false;
     return true;
-  };
+  }, [startDate, endDate]);
 
   // 1. Müşteri Listesi
   const customerListRows = useMemo(() => {
@@ -257,7 +257,7 @@ export default function Reports() {
       netCashFlow: cashSales + cardSales + bankSales + customerCollections + directIncome - supplierPayments - directExpense - totalReturns,
       recentSales: rangeSales.slice(0, 100),
     };
-  }, [sales, transactions, accountMap, startDate, endDate]);
+  }, [sales, transactions, accountMap, inDateRange]);
 
   // 3. Ekstre Cari
   const accountStatement = useMemo(() => {
@@ -440,9 +440,9 @@ export default function Reports() {
 
       const items = parseItemsFromDesc(tx.description);
       if (items.length > 0) {
-        for (const item of items) {
+        items.forEach((item, idx) => {
           entries.push({
-            id: `${tx.id}-${item.part_code}-${Math.random()}`,
+            id: `${tx.id}-${item.part_code || 'item'}-${idx}`,
             date: dt,
             source: acc.name,
             type: 'Tedarikçi Alışı',
@@ -452,7 +452,7 @@ export default function Reports() {
             unit_cost: Number(item.unit_price) || 0,
             total: (Number(item.quantity) || 0) * (Number(item.unit_price) || 0),
           });
-        }
+        });
       } else {
         entries.push({
           id: tx.id,
@@ -498,7 +498,7 @@ export default function Reports() {
         );
       })
       .sort((a, b) => new Date(b.date) - new Date(a.date));
-  }, [transactions, saleItems, saleMap, stockMap, accountMap, startDate, endDate, searchTerm]);
+  }, [transactions, saleItems, saleMap, stockMap, accountMap, inDateRange, searchTerm]);
 
   // 8. Stok Çıkış Raporu & 9. Satış Kâr Raporu
   const stockExitAndProfit = useMemo(() => {
@@ -586,7 +586,7 @@ export default function Reports() {
       totalProfit: totalRevenue - totalCost,
       marginPct: totalRevenue > 0 ? ((totalRevenue - totalCost) / totalRevenue) * 100 : 0,
     };
-  }, [saleItems, saleMap, stockMap, accountMap, startDate, endDate, searchTerm]);
+  }, [saleItems, saleMap, stockMap, accountMap, inDateRange, searchTerm]);
 
   // 10. Envanter Durumu (Kategori & Marka Özeti)
   const inventoryStatus = useMemo(() => {
